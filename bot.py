@@ -8,7 +8,7 @@ from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
 BOT_TOKEN = "9077477594:AAHIdo3igO8n-lES8D6ABiBJMGEejsEZvE8"
 ADMIN_ID = 5093041664
-SUPPORT_URL = "https://t.me" + "imtahan_sinaq_botudestek"
+SUPPORT_URL = "https://t.me" + "/imtahan_sinaq_botudestek"
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
