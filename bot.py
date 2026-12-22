@@ -8,7 +8,7 @@ from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
 BOT_TOKEN = "9077477594:AAHIdo3igO8n-lES8D6ABiBJMGEejsEZvE8"
 ADMIN_ID = 5093041664
-SUPPORT_URL = "https://t.me" + "/imtahan_sinaq_botudestek"
+SUPPORT_URL = f"https://t.me{chr(47)}imtahan_sinaq_botudestek"
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
@@ -30,10 +30,8 @@ def save_stats(d):
 STATS = load_stats()
 
 def track(uid, is_exam=False):
-    if uid not in STATS["users"]:
-        STATS["users"].append(uid)
-    if is_exam:
-        STATS["exams"] += 1
+    if uid not in STATS["users"]: STATS["users"].append(uid)
+    if is_exam: STATS["exams"] += 1
     save_stats(STATS)
 
 def esc(t):
@@ -52,27 +50,25 @@ def parse_q(text):
     return res
 
 def support_kb():
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="💬 Dəstək və Məlumat Qrupu", url=SUPPORT_URL)]
-    ])
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="💬 Dəstək və Məlumat Qrupu", url=SUPPORT_URL)]])
 
 @dp.message(Command("start"))
 async def cmd_start(msg: types.Message):
     track(msg.from_user.id)
     await msg.answer(
         "👋 <b>Salam! Ödənişsiz İmtahan Simulyatoruna xoş gəlmisiniz.</b>\n\n"
-        "📄 İmtahana başlamaq üçün suallar olan <b>Word (.docx)</b>, <b>PDF (.pdf)</b> və ya <b>Mətn (.txt)</b> faylını bura göndərin.\n\n"
+        "📄 Suallar olan <b>Word (.docx)</b>, <b>PDF (.pdf)</b> və ya <b>Mətn (.txt)</b> faylını bura göndərin.\n\n"
         "⚙️ <b>İmkanlar:</b>\n"
         "• Suallar və variantlar tam qarışdırılır\n"
         "• Əvvəlki və növbəti suallara sərbəst keçid\n"
-        "• İstənilən vaxt imtahanı bitirmək və bütün səhvlərə baxmaq",
+        "• Sonda yazılmayan sualları nəzərdən keçirmək və bütün səhvlərə baxmaq",
         reply_markup=support_kb(), parse_mode="HTML"
     )
 
 @dp.message(Command("stat"))
 async def cmd_stat(msg: types.Message):
     if msg.from_user.id == ADMIN_ID:
-        await msg.answer(f"📊 <b>Bot Statistikası:</b>\n👥 İstifadəçi sayı: <b>{len(STATS['users'])}</b>\n📝 Verilmiş imtahanlar: <b>{STATS['exams']}</b>", parse_mode="HTML")
+        await msg.answer(f"📊 <b>Statistika:</b>\n👥 İstifadəçilər: <b>{len(STATS['users'])}</b>\n📝 İmtahanlar: <b>{STATS['exams']}</b>", parse_mode="HTML")
 
 @dp.message(F.document)
 async def on_doc(msg: types.Message):
@@ -80,7 +76,7 @@ async def on_doc(msg: types.Message):
     track(uid)
     fn = msg.document.file_name.lower()
     if not fn.endswith((".txt", ".docx", ".pdf")):
-        return await msg.answer("⚠️ Yalnız <b>.docx</b>, <b>.pdf</b> və ya <b>.txt</b> faylı göndərin.", parse_mode="HTML")
+        return await msg.answer("⚠️ Yalnız <b>.docx</b>, <b>.pdf</b> və ya <b>.txt</b> göndərin.", parse_mode="HTML")
     w = await msg.answer("⏳ Fayl oxunur...")
     f = await bot.get_file(msg.document.file_id)
     path = f"tmp_{uid}_{msg.document.file_name}"
@@ -139,6 +135,19 @@ async def send_q(cid, uid):
     txt = f"❓ <b>Sual {qi+1}/{tot}</b> | ✅ Cavablanıb: <b>{len(ex['ans'])}/{tot}</b> | ⏳ <b>{rem} dəq</b>\n────────────────────\n<b>{esc(qd['q'])}</b>\n{opt_txt}"
     await bot.send_message(cid, txt, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows), parse_mode="HTML")
 
+async def check_end(cid, uid):
+    ex = USER_DATA.get(uid, {}).get("exam")
+    if not ex: return
+    unans = [i for i in range(len(ex["qs"])) if i not in ex["ans"]]
+    if unans:
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=f"🔄 Yazılmayanları nəzərdən keçir ({len(unans)})", callback_data="go_unans")],
+            [InlineKeyboardButton(text="🛑 İmtahanı bitir", callback_data="fin_now")]
+        ])
+        await bot.send_message(cid, f"📌 <b>Sonuncu suala çatdınız!</b>\nHələ yazılmamış <b>{len(unans)}</b> sualınız var:", reply_markup=kb, parse_mode="HTML")
+    else:
+        await finish(cid, uid, False)
+
 @dp.callback_query(F.data.startswith("ans_"))
 async def on_ans(cb: types.CallbackQuery):
     uid = cb.from_user.id
@@ -151,13 +160,27 @@ async def on_ans(cb: types.CallbackQuery):
         ex["idx"] += 1
         await send_q(cb.message.chat.id, uid)
     else:
+        await check_end(cb.message.chat.id, uid)
+
+@dp.callback_query(F.data == "go_unans")
+async def on_unans(cb: types.CallbackQuery):
+    uid = cb.from_user.id
+    ex = USER_DATA.get(uid, {}).get("exam")
+    if not ex: return await cb.answer("Aktiv imtahan yoxdur.", show_alert=True)
+    unans = [i for i in range(len(ex["qs"])) if i not in ex["ans"]]
+    await cb.message.delete()
+    if unans:
+        ex["idx"] = unans[0]
+        await send_q(cb.message.chat.id, uid)
+    else:
         await finish(cb.message.chat.id, uid, False)
 
 @dp.callback_query(F.data == "nav_prev")
 async def on_prev(cb: types.CallbackQuery):
     uid = cb.from_user.id
     ex = USER_DATA.get(uid, {}).get("exam")
-    if ex and ex["idx"] > 0: ex["idx"] -= 1
+    if not ex: return await cb.answer("Aktiv imtahan yoxdur.", show_alert=True)
+    if ex["idx"] > 0: ex["idx"] -= 1
     await cb.message.delete()
     await send_q(cb.message.chat.id, uid)
 
@@ -165,9 +188,13 @@ async def on_prev(cb: types.CallbackQuery):
 async def on_next(cb: types.CallbackQuery):
     uid = cb.from_user.id
     ex = USER_DATA.get(uid, {}).get("exam")
-    if ex and ex["idx"] + 1 < len(ex["qs"]): ex["idx"] += 1
+    if not ex: return await cb.answer("Aktiv imtahan yoxdur.", show_alert=True)
     await cb.message.delete()
-    await send_q(cb.message.chat.id, uid)
+    if ex["idx"] + 1 < len(ex["qs"]):
+        ex["idx"] += 1
+        await send_q(cb.message.chat.id, uid)
+    else:
+        await check_end(cb.message.chat.id, uid)
 
 @dp.callback_query(F.data == "fin_now")
 async def on_fin(cb: types.CallbackQuery):
